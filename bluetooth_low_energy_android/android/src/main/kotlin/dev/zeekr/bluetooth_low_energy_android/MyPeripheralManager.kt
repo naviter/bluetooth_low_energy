@@ -154,6 +154,11 @@ class MyPeripheralManager(context: Context, binaryMessenger: BinaryMessenger) : 
 
     override fun setName(nameArgs: String, callback: (Result<String?>) -> Unit) {
         try {
+            // Android 16 sends no ACTION_LOCAL_NAME_CHANGED for an unchanged name: answer now.
+            if (adapter.name == nameArgs) {
+                callback(Result.success(nameArgs))
+                return
+            }
             val setting = adapter.setName(nameArgs)
             if (!setting) {
                 throw IllegalStateException()

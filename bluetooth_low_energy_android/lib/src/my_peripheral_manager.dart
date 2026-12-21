@@ -159,11 +159,18 @@ final class MyPeripheralManager extends PlatformPeripheralManager
     final nameArgs = advertisement.name;
     if (nameArgs != null) {
       logger.info('setName: $nameArgs');
-      final newNameArgs = await _api.setName(nameArgs);
-      if (newNameArgs != nameArgs) {
-        throw ArgumentError(
-          'Name changed, but $newNameArgs is different from $nameArgs',
-        );
+      // The name only goes into the scan response: never let it stop advertising.
+      try {
+        final newNameArgs = await _api
+            .setName(nameArgs)
+            .timeout(const Duration(seconds: 5));
+        if (newNameArgs != nameArgs) {
+          logger.warning(
+            'setName: adapter is named $newNameArgs, not $nameArgs',
+          );
+        }
+      } on TimeoutException {
+        logger.warning('setName: no name change reported, advertising anyway');
       }
     }
     final settingsArgs = MyAdvertiseSettingsArgs(

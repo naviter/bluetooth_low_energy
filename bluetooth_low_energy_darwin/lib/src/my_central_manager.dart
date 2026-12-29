@@ -96,7 +96,13 @@ final class MyCentralManager extends PlatformCentralManager
   }
 
   @override
-  Future<void> connect(Peripheral peripheral) async {
+  Peripheral getPeripheral(UUID uuid) => Peripheral(uuid: uuid);
+
+  @override
+  Future<void> connect(
+    Peripheral peripheral, {
+    bool autoConnect = false,
+  }) async {
     final uuidArgs = peripheral.uuid.toArgs();
     logger.info('connect: $uuidArgs');
     await _api.connect(uuidArgs);
@@ -260,14 +266,18 @@ final class MyCentralManager extends PlatformCentralManager
   void onConnectionStateChanged(
     MyPeripheralArgs peripheralArgs,
     MyConnectionStateArgs stateArgs,
+    String? reasonArgs,
   ) {
     final uuidArgs = peripheralArgs.uuidArgs;
-    logger.info('onConnectionStateChanged: $uuidArgs - $stateArgs');
+    logger.info(
+      'onConnectionStateChanged: $uuidArgs - $stateArgs - $reasonArgs',
+    );
     final peripheral = peripheralArgs.toPeripheral();
     final state = stateArgs.toState();
     final eventArgs = PeripheralConnectionStateChangedEventArgs(
       peripheral,
       state,
+      reasonArgs,
     );
     _connectionStateChangedController.add(eventArgs);
   }

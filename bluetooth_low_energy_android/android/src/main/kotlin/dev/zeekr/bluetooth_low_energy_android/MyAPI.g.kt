@@ -903,7 +903,7 @@ interface MyCentralManagerHostAPI {
   fun showAppSettings()
   fun startDiscovery(serviceUUIDsArgs: List<String>, callback: (Result<Unit>) -> Unit)
   fun stopDiscovery()
-  fun connect(addressArgs: String, callback: (Result<Unit>) -> Unit)
+  fun connect(addressArgs: String, autoConnectArgs: Boolean, callback: (Result<Unit>) -> Unit)
   fun disconnect(addressArgs: String, callback: (Result<Unit>) -> Unit)
   fun retrieveConnectedPeripherals(): List<MyPeripheralArgs>
   fun requestMTU(addressArgs: String, mtuArgs: Long, callback: (Result<Long>) -> Unit)
@@ -1029,7 +1029,8 @@ interface MyCentralManagerHostAPI {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val addressArgsArg = args[0] as String
-            api.connect(addressArgsArg) { result: Result<Unit> ->
+            val autoConnectArgsArg = args[1] as Boolean
+            api.connect(addressArgsArg, autoConnectArgsArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(MyAPIPigeonUtils.wrapError(error))
@@ -1287,12 +1288,12 @@ class MyCentralManagerFlutterAPI(private val binaryMessenger: BinaryMessenger, p
       } 
     }
   }
-  fun onConnectionStateChanged(peripheralArgsArg: MyPeripheralArgs, stateArgsArg: MyConnectionStateArgs, callback: (Result<Unit>) -> Unit)
+  fun onConnectionStateChanged(peripheralArgsArg: MyPeripheralArgs, stateArgsArg: MyConnectionStateArgs, reasonArgsArg: String?, callback: (Result<Unit>) -> Unit)
 {
     val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
     val channelName = "dev.flutter.pigeon.bluetooth_low_energy_android.MyCentralManagerFlutterAPI.onConnectionStateChanged$separatedMessageChannelSuffix"
     val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
-    channel.send(listOf(peripheralArgsArg, stateArgsArg)) {
+    channel.send(listOf(peripheralArgsArg, stateArgsArg, reasonArgsArg)) {
       if (it is List<*>) {
         if (it.size > 1) {
           callback(Result.failure(FlutterError(it[0] as String, it[1] as String, it[2] as String?)))

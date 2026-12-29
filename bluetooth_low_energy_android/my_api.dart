@@ -245,7 +245,7 @@ abstract class MyCentralManagerHostAPI {
   void startDiscovery(List<String> serviceUUIDsArgs);
   void stopDiscovery();
   @async
-  void connect(String addressArgs);
+  void connect(String addressArgs, bool autoConnectArgs);
   @async
   void disconnect(String addressArgs);
   List<MyPeripheralArgs> retrieveConnectedPeripherals();
@@ -290,6 +290,7 @@ abstract class MyCentralManagerFlutterAPI {
   void onConnectionStateChanged(
     MyPeripheralArgs peripheralArgs,
     MyConnectionStateArgs stateArgs,
+    String? reasonArgs,
   );
   void onMTUChanged(MyPeripheralArgs peripheralArgs, int mtuArgs);
   void onCharacteristicNotified(

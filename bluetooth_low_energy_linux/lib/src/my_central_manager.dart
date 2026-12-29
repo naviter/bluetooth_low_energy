@@ -126,7 +126,15 @@ final class MyCentralManager extends PlatformCentralManager {
   }
 
   @override
-  Future<void> connect(Peripheral peripheral) async {
+  Peripheral getPeripheral(UUID uuid) {
+    throw UnsupportedError('getPeripheral is not supported on Linux.');
+  }
+
+  @override
+  Future<void> connect(
+    Peripheral peripheral, {
+    bool autoConnect = false,
+  }) async {
     if (peripheral is! MyPeripheral) {
       throw TypeError();
     }

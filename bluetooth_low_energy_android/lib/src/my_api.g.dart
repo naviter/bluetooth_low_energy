@@ -1156,7 +1156,7 @@ class MyCentralManagerHostAPI {
     }
   }
 
-  Future<void> connect(String addressArgs) async {
+  Future<void> connect(String addressArgs, bool autoConnectArgs) async {
     final String pigeonVar_channelName =
         'dev.flutter.pigeon.bluetooth_low_energy_android.MyCentralManagerHostAPI.connect$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel =
@@ -1166,7 +1166,7 @@ class MyCentralManagerHostAPI {
           binaryMessenger: pigeonVar_binaryMessenger,
         );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
-      <Object?>[addressArgs],
+      <Object?>[addressArgs, autoConnectArgs],
     );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_sendFuture as List<Object?>?;
@@ -1514,6 +1514,7 @@ abstract class MyCentralManagerFlutterAPI {
   void onConnectionStateChanged(
     MyPeripheralArgs peripheralArgs,
     MyConnectionStateArgs stateArgs,
+    String? reasonArgs,
   );
 
   void onMTUChanged(MyPeripheralArgs peripheralArgs, int mtuArgs);
@@ -1644,8 +1645,13 @@ abstract class MyCentralManagerFlutterAPI {
             arg_stateArgs != null,
             'Argument for dev.flutter.pigeon.bluetooth_low_energy_android.MyCentralManagerFlutterAPI.onConnectionStateChanged was null, expected non-null MyConnectionStateArgs.',
           );
+          final String? arg_reasonArgs = (args[2] as String?);
           try {
-            api.onConnectionStateChanged(arg_peripheralArgs!, arg_stateArgs!);
+            api.onConnectionStateChanged(
+              arg_peripheralArgs!,
+              arg_stateArgs!,
+              arg_reasonArgs,
+            );
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

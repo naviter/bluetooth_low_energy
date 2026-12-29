@@ -148,7 +148,8 @@ class MyCentralManager: MyCentralManagerHostAPI {
     
     func connect(uuidArgs: String, completion: @escaping (Result<Void, Error>) -> Void) {
         do {
-            let peripheral = try retrievePeripheral(uuidArgs: uuidArgs)
+            let peripheral = try retrieveKnownPeripheral(uuidArgs: uuidArgs)
+            mConnectCompletions.removeValue(forKey: uuidArgs)?(.failure(MyError.cancelled))
             mCentralManager.connect(peripheral)
             mConnectCompletions[uuidArgs] = completion
         } catch {
@@ -160,6 +161,12 @@ class MyCentralManager: MyCentralManagerHostAPI {
         do {
             let peripheral = try retrievePeripheral(uuidArgs: uuidArgs)
             mCentralManager.cancelPeripheralConnection(peripheral)
+            // iOS reports nothing when a connect is cancelled before the link is up.
+            if let connectCompletion = mConnectCompletions.removeValue(forKey: uuidArgs) {
+                connectCompletion(.failure(MyError.cancelled))
+                completion(.success(()))
+                return
+            }
             mDisconnectCompletions[uuidArgs] = completion
         } catch {
             completion(.failure(error))
@@ -312,7 +319,7 @@ class MyCentralManager: MyCentralManagerHostAPI {
         let peripheralArgs = peripheral.toArgs()
         let uuidArgs = peripheralArgs.uuidArgs
         let stateArgs = MyConnectionStateArgs.connected
-        mAPI.onConnectionStateChanged(peripheralArgs: peripheralArgs, stateArgs: stateArgs) { _ in }
+        mAPI.onConnectionStateChanged(peripheralArgs: peripheralArgs, stateArgs: stateArgs, reasonArgs: nil) { _ in }
         guard let completion = mConnectCompletions.removeValue(forKey: uuidArgs) else {
             return
         }
@@ -334,6 +341,10 @@ class MyCentralManager: MyCentralManagerHostAPI {
         mCharacteristics.removeValue(forKey: uuidArgs)
         mDescriptors.removeValue(forKey: uuidArgs)
         let errorNotNil = error ?? MyError.unknown
+        // The end of the old link can come after the next connect has started.
+        if peripheral.state != .connecting {
+            mConnectCompletions.removeValue(forKey: uuidArgs)?(.failure(errorNotNil))
+        }
         let readRssiCompletion = mReadRSSICompletions.removeValue(forKey: uuidArgs)
         readRssiCompletion?(.failure(errorNotNil))
         let discoverServicesCompletion = mDiscoverServicesCompletions.removeValue(forKey: uuidArgs)
@@ -395,7 +406,8 @@ class MyCentralManager: MyCentralManagerHostAPI {
             }
         }
         let stateArgs = MyConnectionStateArgs.disconnected
-        mAPI.onConnectionStateChanged(peripheralArgs: peripheralArgs, stateArgs: stateArgs) { _ in }
+        let reasonArgs = (error as NSError?).map { "\($0.domain) \($0.code), \($0.localizedDescription)" }
+        mAPI.onConnectionStateChanged(peripheralArgs: peripheralArgs, stateArgs: stateArgs, reasonArgs: reasonArgs) { _ in }
         guard let completion = mDisconnectCompletions.removeValue(forKey: uuidArgs) else {
             return
         }
@@ -588,6 +600,17 @@ class MyCentralManager: MyCentralManagerHostAPI {
         guard let peripheral = mPeripherals[uuidArgs] else {
             throw MyError.illegalArgument
         }
+        return peripheral
+    }
+    
+    /// Also a peripheral that no scan of this run has found yet, iOS remembers it by its identifier.
+    private func retrieveKnownPeripheral(uuidArgs: String) throws -> CBPeripheral {
+        let retrieved = UUID(uuidString: uuidArgs).flatMap { mCentralManager.retrievePeripherals(withIdentifiers: [$0]).first }
+        guard let peripheral = retrieved ?? mPeripherals[uuidArgs] else {
+            throw MyError.illegalArgument
+        }
+        peripheral.delegate = peripheralDelegate
+        mPeripherals[uuidArgs] = peripheral
         return peripheral
     }
     

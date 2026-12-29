@@ -20,10 +20,7 @@ dependencies:
   flutter:
     sdk: flutter
   bluetooth_low_energy_platform_interface:
-    git:
-      url: https://github.com/naviter/bluetooth_low_energy.git
-      ref: master
-      path: bluetooth_low_energy_platform_interface
+    path: ../bluetooth_low_energy_platform_interface
 
 dev_dependencies:
   flutter_test:

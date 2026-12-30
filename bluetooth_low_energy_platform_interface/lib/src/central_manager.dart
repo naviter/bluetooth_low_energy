@@ -4,6 +4,7 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import 'advertisement.dart';
 import 'bluetooth_low_energy_manager.dart';
+import 'connection_priority.dart';
 import 'connection_state.dart';
 import 'event_args.dart';
 import 'gatt.dart';
@@ -151,6 +152,16 @@ abstract interface class CentralManager implements BluetoothLowEnergyManager {
   /// This method is available on Android, throws [UnsupportedError] on other
   /// platforms.
   Future<int> requestMTU(Peripheral peripheral, {required int mtu});
+
+  /// Requests the priority of a connection: how often the two devices talk to
+  /// each other. The system does not tell when, or if, the priority changes.
+  ///
+  /// This method is available on Android, throws [UnsupportedError] on other
+  /// platforms.
+  Future<void> requestConnectionPriority(
+    Peripheral peripheral, {
+    required ConnectionPriority priority,
+  });
 
   /// The maximum amount of data, in bytes, you can send to a characteristic in
   /// a single write type.

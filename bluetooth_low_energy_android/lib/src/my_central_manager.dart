@@ -158,6 +158,20 @@ final class MyCentralManager extends PlatformCentralManager
   }
 
   @override
+  Future<void> requestConnectionPriority(
+    Peripheral peripheral, {
+    required ConnectionPriority priority,
+  }) async {
+    if (peripheral is! MyPeripheral) {
+      throw TypeError();
+    }
+    final addressArgs = peripheral.addressArgs;
+    final priorityArgs = priority.toArgs();
+    logger.info('requestConnectionPriority: $addressArgs - $priorityArgs');
+    await _api.requestConnectionPriority(addressArgs, priorityArgs);
+  }
+
+  @override
   Future<int> getMaximumWriteLength(
     Peripheral peripheral, {
     required GATTCharacteristicWriteType type,

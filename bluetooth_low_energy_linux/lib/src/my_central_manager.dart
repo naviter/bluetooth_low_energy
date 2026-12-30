@@ -161,6 +161,16 @@ final class MyCentralManager extends PlatformCentralManager {
   }
 
   @override
+  Future<void> requestConnectionPriority(
+    Peripheral peripheral, {
+    required ConnectionPriority priority,
+  }) {
+    throw UnsupportedError(
+      'requestConnectionPriority is not supported on Linux.',
+    );
+  }
+
+  @override
   Future<int> getMaximumWriteLength(
     Peripheral peripheral, {
     required GATTCharacteristicWriteType type,

@@ -135,6 +135,18 @@ enum class MyConnectionStateArgs(val raw: Int) {
   }
 }
 
+enum class MyConnectionPriorityArgs(val raw: Int) {
+  BALANCED(0),
+  HIGH(1),
+  LOW_POWER(2);
+
+  companion object {
+    fun ofRaw(raw: Int): MyConnectionPriorityArgs? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 enum class MyGATTCharacteristicPropertyArgs(val raw: Int) {
   READ(0),
   WRITE(1),
@@ -708,90 +720,95 @@ private open class MyAPIPigeonCodec : StandardMessageCodec() {
       }
       133.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          MyGATTCharacteristicPropertyArgs.ofRaw(it.toInt())
+          MyConnectionPriorityArgs.ofRaw(it.toInt())
         }
       }
       134.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          MyGATTCharacteristicPermissionArgs.ofRaw(it.toInt())
+          MyGATTCharacteristicPropertyArgs.ofRaw(it.toInt())
         }
       }
       135.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          MyGATTCharacteristicWriteTypeArgs.ofRaw(it.toInt())
+          MyGATTCharacteristicPermissionArgs.ofRaw(it.toInt())
         }
       }
       136.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          MyGATTStatusArgs.ofRaw(it.toInt())
+          MyGATTCharacteristicWriteTypeArgs.ofRaw(it.toInt())
         }
       }
       137.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          MyCentralManagerArgs.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          MyGATTStatusArgs.ofRaw(it.toInt())
         }
       }
       138.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MyPeripheralManagerArgs.fromList(it)
+          MyCentralManagerArgs.fromList(it)
         }
       }
       139.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MyManufacturerSpecificDataArgs.fromList(it)
+          MyPeripheralManagerArgs.fromList(it)
         }
       }
       140.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MyAdvertisementArgs.fromList(it)
+          MyManufacturerSpecificDataArgs.fromList(it)
         }
       }
       141.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MyAdvertiseSettingsArgs.fromList(it)
+          MyAdvertisementArgs.fromList(it)
         }
       }
       142.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MyAdvertiseDataArgs.fromList(it)
+          MyAdvertiseSettingsArgs.fromList(it)
         }
       }
       143.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MyCentralArgs.fromList(it)
+          MyAdvertiseDataArgs.fromList(it)
         }
       }
       144.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MyPeripheralArgs.fromList(it)
+          MyCentralArgs.fromList(it)
         }
       }
       145.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MyGATTDescriptorArgs.fromList(it)
+          MyPeripheralArgs.fromList(it)
         }
       }
       146.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MyGATTCharacteristicArgs.fromList(it)
+          MyGATTDescriptorArgs.fromList(it)
         }
       }
       147.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MyGATTServiceArgs.fromList(it)
+          MyGATTCharacteristicArgs.fromList(it)
         }
       }
       148.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MyMutableGATTDescriptorArgs.fromList(it)
+          MyGATTServiceArgs.fromList(it)
         }
       }
       149.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MyMutableGATTCharacteristicArgs.fromList(it)
+          MyMutableGATTDescriptorArgs.fromList(it)
         }
       }
       150.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          MyMutableGATTCharacteristicArgs.fromList(it)
+        }
+      }
+      151.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
           MyMutableGATTServiceArgs.fromList(it)
         }
@@ -817,76 +834,80 @@ private open class MyAPIPigeonCodec : StandardMessageCodec() {
         stream.write(132)
         writeValue(stream, value.raw)
       }
-      is MyGATTCharacteristicPropertyArgs -> {
+      is MyConnectionPriorityArgs -> {
         stream.write(133)
         writeValue(stream, value.raw)
       }
-      is MyGATTCharacteristicPermissionArgs -> {
+      is MyGATTCharacteristicPropertyArgs -> {
         stream.write(134)
         writeValue(stream, value.raw)
       }
-      is MyGATTCharacteristicWriteTypeArgs -> {
+      is MyGATTCharacteristicPermissionArgs -> {
         stream.write(135)
         writeValue(stream, value.raw)
       }
-      is MyGATTStatusArgs -> {
+      is MyGATTCharacteristicWriteTypeArgs -> {
         stream.write(136)
         writeValue(stream, value.raw)
       }
-      is MyCentralManagerArgs -> {
+      is MyGATTStatusArgs -> {
         stream.write(137)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw)
       }
-      is MyPeripheralManagerArgs -> {
+      is MyCentralManagerArgs -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is MyManufacturerSpecificDataArgs -> {
+      is MyPeripheralManagerArgs -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is MyAdvertisementArgs -> {
+      is MyManufacturerSpecificDataArgs -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is MyAdvertiseSettingsArgs -> {
+      is MyAdvertisementArgs -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is MyAdvertiseDataArgs -> {
+      is MyAdvertiseSettingsArgs -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is MyCentralArgs -> {
+      is MyAdvertiseDataArgs -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is MyPeripheralArgs -> {
+      is MyCentralArgs -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is MyGATTDescriptorArgs -> {
+      is MyPeripheralArgs -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is MyGATTCharacteristicArgs -> {
+      is MyGATTDescriptorArgs -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is MyGATTServiceArgs -> {
+      is MyGATTCharacteristicArgs -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is MyMutableGATTDescriptorArgs -> {
+      is MyGATTServiceArgs -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is MyMutableGATTCharacteristicArgs -> {
+      is MyMutableGATTDescriptorArgs -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is MyMutableGATTServiceArgs -> {
+      is MyMutableGATTCharacteristicArgs -> {
         stream.write(150)
+        writeValue(stream, value.toList())
+      }
+      is MyMutableGATTServiceArgs -> {
+        stream.write(151)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -907,6 +928,7 @@ interface MyCentralManagerHostAPI {
   fun disconnect(addressArgs: String, callback: (Result<Unit>) -> Unit)
   fun retrieveConnectedPeripherals(): List<MyPeripheralArgs>
   fun requestMTU(addressArgs: String, mtuArgs: Long, callback: (Result<Long>) -> Unit)
+  fun requestConnectionPriority(addressArgs: String, priorityArgs: MyConnectionPriorityArgs)
   fun readRSSI(addressArgs: String, callback: (Result<Long>) -> Unit)
   fun discoverGATT(addressArgs: String, callback: (Result<List<MyGATTServiceArgs>>) -> Unit)
   fun readCharacteristic(addressArgs: String, hashCodeArgs: Long, callback: (Result<ByteArray>) -> Unit)
@@ -1093,6 +1115,25 @@ interface MyCentralManagerHostAPI {
                 reply.reply(MyAPIPigeonUtils.wrapResult(data))
               }
             }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.bluetooth_low_energy_android.MyCentralManagerHostAPI.requestConnectionPriority$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val addressArgsArg = args[0] as String
+            val priorityArgsArg = args[1] as MyConnectionPriorityArgs
+            val wrapped: List<Any?> = try {
+              api.requestConnectionPriority(addressArgsArg, priorityArgsArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              MyAPIPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

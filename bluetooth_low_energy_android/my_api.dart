@@ -35,6 +35,8 @@ enum MyConnectionStateArgs {
   disconnecting,
 }
 
+enum MyConnectionPriorityArgs { balanced, high, lowPower }
+
 enum MyGATTCharacteristicPropertyArgs {
   read,
   write,
@@ -251,6 +253,10 @@ abstract class MyCentralManagerHostAPI {
   List<MyPeripheralArgs> retrieveConnectedPeripherals();
   @async
   int requestMTU(String addressArgs, int mtuArgs);
+  void requestConnectionPriority(
+    String addressArgs,
+    MyConnectionPriorityArgs priorityArgs,
+  );
   @async
   int readRSSI(String addressArgs);
   @async

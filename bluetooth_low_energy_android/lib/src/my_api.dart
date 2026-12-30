@@ -145,6 +145,19 @@ extension UUIDX on UUID {
   }
 }
 
+extension ConnectionPriorityX on ConnectionPriority {
+  MyConnectionPriorityArgs toArgs() {
+    switch (this) {
+      case ConnectionPriority.balanced:
+        return MyConnectionPriorityArgs.balanced;
+      case ConnectionPriority.high:
+        return MyConnectionPriorityArgs.high;
+      case ConnectionPriority.lowPower:
+        return MyConnectionPriorityArgs.lowPower;
+    }
+  }
+}
+
 extension GATTCharacteristicWriteTypeX on GATTCharacteristicWriteType {
   MyGATTCharacteristicWriteTypeArgs toArgs() {
     return MyGATTCharacteristicWriteTypeArgs.values[index];

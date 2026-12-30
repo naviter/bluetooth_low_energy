@@ -246,18 +246,21 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
         try {
             val gatt = mGATTs[addressArgs] ?: throw IllegalArgumentException()
             val mtu = mtuArgs.toInt()
-            val prio = if (mtu < 0) -mtu - 1 else -1
-            val requesting = if (prio >= 0) gatt.requestConnectionPriority(prio) else gatt.requestMtu(mtu)
+            val requesting = gatt.requestMtu(mtu)
             if (!requesting) {
                 throw IllegalStateException()
             }
-            if (prio >= 0) {
-                callback(Result.success(0))
-            } else {
-                mRequestMtuCallbacks[addressArgs] = callback
-            }
+            mRequestMtuCallbacks[addressArgs] = callback
         } catch (e: Throwable) {
             callback(Result.failure(e))
+        }
+    }
+
+    override fun requestConnectionPriority(addressArgs: String, priorityArgs: MyConnectionPriorityArgs) {
+        val gatt = mGATTs[addressArgs] ?: throw IllegalArgumentException()
+        val requesting = gatt.requestConnectionPriority(priorityArgs.toPriority())
+        if (!requesting) {
+            throw IllegalStateException()
         }
     }
 

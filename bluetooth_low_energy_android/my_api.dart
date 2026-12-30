@@ -35,6 +35,8 @@ enum MyConnectionStateArgs {
   disconnecting,
 }
 
+enum MyConnectionPriorityArgs { balanced, high, lowPower }
+
 enum MyGATTCharacteristicPropertyArgs {
   read,
   write,
@@ -245,12 +247,16 @@ abstract class MyCentralManagerHostAPI {
   void startDiscovery(List<String> serviceUUIDsArgs);
   void stopDiscovery();
   @async
-  void connect(String addressArgs);
+  void connect(String addressArgs, bool autoConnectArgs);
   @async
   void disconnect(String addressArgs);
   List<MyPeripheralArgs> retrieveConnectedPeripherals();
   @async
   int requestMTU(String addressArgs, int mtuArgs);
+  void requestConnectionPriority(
+    String addressArgs,
+    MyConnectionPriorityArgs priorityArgs,
+  );
   @async
   int readRSSI(String addressArgs);
   @async
@@ -290,6 +296,7 @@ abstract class MyCentralManagerFlutterAPI {
   void onConnectionStateChanged(
     MyPeripheralArgs peripheralArgs,
     MyConnectionStateArgs stateArgs,
+    String? reasonArgs,
   );
   void onMTUChanged(MyPeripheralArgs peripheralArgs, int mtuArgs);
   void onCharacteristicNotified(

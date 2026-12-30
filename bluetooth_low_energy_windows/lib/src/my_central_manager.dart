@@ -89,7 +89,15 @@ final class MyCentralManager extends PlatformCentralManager
   }
 
   @override
-  Future<void> connect(Peripheral peripheral) async {
+  Peripheral getPeripheral(UUID uuid) {
+    throw UnsupportedError('getPeripheral is not supported on Windows.');
+  }
+
+  @override
+  Future<void> connect(
+    Peripheral peripheral, {
+    bool autoConnect = false,
+  }) async {
     if (peripheral is! MyPeripheral) {
       throw TypeError();
     }
@@ -111,6 +119,16 @@ final class MyCentralManager extends PlatformCentralManager
   @override
   Future<int> requestMTU(Peripheral peripheral, {required int mtu}) {
     throw UnsupportedError('requestMTU is not supported on Windows.');
+  }
+
+  @override
+  Future<void> requestConnectionPriority(
+    Peripheral peripheral, {
+    required ConnectionPriority priority,
+  }) {
+    throw UnsupportedError(
+      'requestConnectionPriority is not supported on Windows.',
+    );
   }
 
   @override

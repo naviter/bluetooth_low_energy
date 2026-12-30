@@ -256,6 +256,7 @@ abstract class MyCentralManagerFlutterAPI {
   void onConnectionStateChanged(
     MyPeripheralArgs peripheralArgs,
     MyConnectionStateArgs stateArgs,
+    String? reasonArgs,
   );
   void onCharacteristicNotified(
     MyPeripheralArgs peripheralArgs,

@@ -33,6 +33,14 @@ fun MyTXPowerLevelArgs.toTXPowerLevel(): Int {
     }
 }
 
+fun MyConnectionPriorityArgs.toPriority(): Int {
+    return when (this) {
+        MyConnectionPriorityArgs.BALANCED -> BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+        MyConnectionPriorityArgs.HIGH -> BluetoothGatt.CONNECTION_PRIORITY_HIGH
+        MyConnectionPriorityArgs.LOW_POWER -> BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER
+    }
+}
+
 fun MyGATTCharacteristicWriteTypeArgs.toType(): Int {
     return when (this) {
         MyGATTCharacteristicWriteTypeArgs.WITH_RESPONSE -> BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT

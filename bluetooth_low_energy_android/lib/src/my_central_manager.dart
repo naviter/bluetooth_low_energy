@@ -114,13 +114,25 @@ final class MyCentralManager extends PlatformCentralManager
   }
 
   @override
-  Future<void> connect(Peripheral peripheral) async {
+  Peripheral getPeripheral(UUID uuid) {
+    final addressArgs = uuid.value
+        .skip(10)
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0').toUpperCase())
+        .join(':');
+    return MyPeripheral(addressArgs: addressArgs);
+  }
+
+  @override
+  Future<void> connect(
+    Peripheral peripheral, {
+    bool autoConnect = false,
+  }) async {
     if (peripheral is! MyPeripheral) {
       throw TypeError();
     }
     final addressArgs = peripheral.addressArgs;
-    logger.info('connect: $addressArgs');
-    await _api.connect(addressArgs);
+    logger.info('connect: $addressArgs - $autoConnect');
+    await _api.connect(addressArgs, autoConnect);
   }
 
   @override
@@ -143,6 +155,20 @@ final class MyCentralManager extends PlatformCentralManager
     logger.info('requestMTU: $addressArgs - $mtuArgs');
     final size = await _api.requestMTU(addressArgs, mtuArgs);
     return size;
+  }
+
+  @override
+  Future<void> requestConnectionPriority(
+    Peripheral peripheral, {
+    required ConnectionPriority priority,
+  }) async {
+    if (peripheral is! MyPeripheral) {
+      throw TypeError();
+    }
+    final addressArgs = peripheral.addressArgs;
+    final priorityArgs = priority.toArgs();
+    logger.info('requestConnectionPriority: $addressArgs - $priorityArgs');
+    await _api.requestConnectionPriority(addressArgs, priorityArgs);
   }
 
   @override
@@ -327,9 +353,12 @@ final class MyCentralManager extends PlatformCentralManager
   void onConnectionStateChanged(
     MyPeripheralArgs peripheralArgs,
     MyConnectionStateArgs stateArgs,
+    String? reasonArgs,
   ) {
     final addressArgs = peripheralArgs.addressArgs;
-    logger.info('onConnectionStateChanged: $addressArgs - $stateArgs');
+    logger.info(
+      'onConnectionStateChanged: $addressArgs - $stateArgs - $reasonArgs',
+    );
     final peripheral = peripheralArgs.toPeripheral();
     final state = stateArgs.toState();
     if (state == ConnectionState.disconnected) {
@@ -338,6 +367,7 @@ final class MyCentralManager extends PlatformCentralManager
     final eventArgs = PeripheralConnectionStateChangedEventArgs(
       peripheral,
       state,
+      reasonArgs,
     );
     _connectionStateChangedController.add(eventArgs);
   }

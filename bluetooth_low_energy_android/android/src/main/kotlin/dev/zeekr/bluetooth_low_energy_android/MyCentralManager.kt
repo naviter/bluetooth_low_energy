@@ -101,6 +101,7 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
 
         for (gatt in mGATTs.values) {
             gatt.disconnect()
+            gatt.close()
         }
 
         mDevices.clear()
@@ -177,10 +178,13 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
         mDiscovering = false
     }
 
-    override fun connect(addressArgs: String, callback: (Result<Unit>) -> Unit) {
+    override fun connect(addressArgs: String, autoConnectArgs: Boolean, callback: (Result<Unit>) -> Unit) {
         try {
-            val device = mDevices[addressArgs] ?: throw IllegalArgumentException()
-            val autoConnect = false // Add to bluetoothGATTs cache.
+            // A device that no scan has found yet is known by its address.
+            val device = mDevices[addressArgs] ?: adapter.getRemoteDevice(addressArgs)
+            val autoConnect = autoConnectArgs
+            endGATT(addressArgs, "a new connect replaced it")
+            // Add to bluetoothGATTs cache.
             mGATTs[addressArgs] = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 val transport = BluetoothDevice.TRANSPORT_LE
                 device.connectGatt(context, autoConnect, mBluetoothGattCallback, transport)
@@ -213,6 +217,12 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
     override fun disconnect(addressArgs: String, callback: (Result<Unit>) -> Unit) {
         try {
             val gatt = mGATTs[addressArgs] ?: throw IllegalArgumentException()
+            // Android reports nothing when a connect is cancelled before the link is up.
+            if (mConnectCallbacks.containsKey(addressArgs)) {
+                endGATT(addressArgs, "it was cancelled")
+                callback(Result.success(Unit))
+                return
+            }
             gatt.disconnect()
             mDisconnectCallbacks[addressArgs] = callback
         } catch (e: Throwable) {
@@ -236,24 +246,21 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
         try {
             val gatt = mGATTs[addressArgs] ?: throw IllegalArgumentException()
             val mtu = mtuArgs.toInt()
-            val prio = if (mtu < 0) -mtu - 1 else -1
-            var requesting = true
-            if (prio >= 0) {
-                // Log.d("NaviHack", "Setting priority")
-                requesting = gatt.requestConnectionPriority(prio)
-                callback(Result.success(if (requesting) 0 else 1))
-            } else {
-                requesting = gatt.requestMtu(mtu)
-                mRequestMtuCallbacks[addressArgs] = callback
-
-            }
-
-
+            val requesting = gatt.requestMtu(mtu)
             if (!requesting) {
                 throw IllegalStateException()
             }
+            mRequestMtuCallbacks[addressArgs] = callback
         } catch (e: Throwable) {
             callback(Result.failure(e))
+        }
+    }
+
+    override fun requestConnectionPriority(addressArgs: String, priorityArgs: MyConnectionPriorityArgs) {
+        val gatt = mGATTs[addressArgs] ?: throw IllegalArgumentException()
+        val requesting = gatt.requestConnectionPriority(priorityArgs.toPriority())
+        if (!requesting) {
+            throw IllegalStateException()
         }
     }
 
@@ -381,6 +388,19 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
         val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_OFF)
         val stateArgs = state.toBluetoothLowEnergyStateArgs()
         mAPI.onStateChanged(stateArgs) {}
+        // Some phones report no disconnect when Bluetooth goes off, and calls to such a link never end.
+        if (state == BluetoothAdapter.STATE_OFF) {
+            for (gatt in mGATTs.values.toList()) {
+                onDisconnected(gatt, "Bluetooth is off")
+            }
+        }
+    }
+
+    /** Ends a connect or a link without waiting for the system, which reports nothing more about it. */
+    private fun endGATT(addressArgs: String, reason: String) {
+        val gatt = mGATTs[addressArgs] ?: return
+        gatt.disconnect()
+        onDisconnected(gatt, reason)
     }
 
     override fun onRequestPermissionsResult(
@@ -423,53 +443,16 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
 
     fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         val device = gatt.device
-        val addressArgs = device.address // check connection state.
-        if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+        val addressArgs = device.address
+        // A late answer to a connect that was given up says nothing about the present one.
+        if (mGATTs[addressArgs] !== gatt) {
+            gatt.disconnect()
             gatt.close()
-            mGATTs.remove(addressArgs)
-            mCharacteristics.remove(addressArgs)
-            mDescriptors.remove(addressArgs)
-            val error = IllegalStateException("GATT is disconnected with status: $status")
-            val requestMtuCallback = mRequestMtuCallbacks.remove(addressArgs)
-            if (requestMtuCallback != null) {
-                requestMtuCallback(Result.failure(error))
-            }
-            val readRssiCallback = mReadRssiCallbacks.remove(addressArgs)
-            if (readRssiCallback != null) {
-                readRssiCallback(Result.failure(error))
-            }
-            val discoverServicesCallback = mDiscoverServicesCallbacks.remove(addressArgs)
-            if (discoverServicesCallback != null) {
-                discoverServicesCallback(Result.failure(error))
-            }
-            val readCharacteristicCallbacks = mReadCharacteristicCallbacks.remove(addressArgs)
-            if (readCharacteristicCallbacks != null) {
-                val callbacks = readCharacteristicCallbacks.values
-                for (callback in callbacks) {
-                    callback(Result.failure(error))
-                }
-            }
-            val writeCharacteristicCallbacks = mWriteCharacteristicCallbacks.remove(addressArgs)
-            if (writeCharacteristicCallbacks != null) {
-                val callbacks = writeCharacteristicCallbacks.values
-                for (callback in callbacks) {
-                    callback(Result.failure(error))
-                }
-            }
-            val readDescriptorCallbacks = mReadDescriptorCallbacks.remove(addressArgs)
-            if (readDescriptorCallbacks != null) {
-                val callbacks = readDescriptorCallbacks.values
-                for (callback in callbacks) {
-                    callback(Result.failure(error))
-                }
-            }
-            val writeDescriptorCallbacks = mWriteDescriptorCallbacks.remove(addressArgs)
-            if (writeDescriptorCallbacks != null) {
-                val callbacks = writeDescriptorCallbacks.values
-                for (callback in callbacks) {
-                    callback(Result.failure(error))
-                }
-            }
+            return
+        }
+        if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+            onDisconnected(gatt, status.toReason(), status)
+            return
         }
         // check connect callback.
         val connectCallback = mConnectCallbacks.remove(addressArgs)
@@ -477,10 +460,71 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 connectCallback(Result.success(Unit))
             } else {
-                val error = IllegalStateException("Connect failed with status: $status")
-                connectCallback(Result.failure(error))
+                connectCallback(Result.failure(IllegalStateException("Connect failed: ${status.toReason()}")))
             }
         }
+        // invoke connection state changed event.
+        mAPI.onConnectionStateChanged(device.toPeripheralArgs(), newState.toConnectionStateArgs(), null) {}
+    }
+
+    private fun Int.toReason(): String = when (this) {
+        BluetoothGatt.GATT_SUCCESS -> "status 0"
+        8 -> "status 8, no answer from the device"
+        19 -> "status 19, ended by the device"
+        22 -> "status 22, ended by this phone"
+        else -> "status $this"
+    }
+
+    private fun onDisconnected(gatt: BluetoothGatt, reason: String, status: Int = BluetoothGatt.GATT_SUCCESS) {
+        val device = gatt.device
+        val addressArgs = device.address
+        gatt.close()
+        mGATTs.remove(addressArgs)
+        mCharacteristics.remove(addressArgs)
+        mDescriptors.remove(addressArgs)
+        val error = IllegalStateException("GATT is disconnected: $reason")
+        val requestMtuCallback = mRequestMtuCallbacks.remove(addressArgs)
+        if (requestMtuCallback != null) {
+            requestMtuCallback(Result.failure(error))
+        }
+        val readRssiCallback = mReadRssiCallbacks.remove(addressArgs)
+        if (readRssiCallback != null) {
+            readRssiCallback(Result.failure(error))
+        }
+        val discoverServicesCallback = mDiscoverServicesCallbacks.remove(addressArgs)
+        if (discoverServicesCallback != null) {
+            discoverServicesCallback(Result.failure(error))
+        }
+        val readCharacteristicCallbacks = mReadCharacteristicCallbacks.remove(addressArgs)
+        if (readCharacteristicCallbacks != null) {
+            val callbacks = readCharacteristicCallbacks.values
+            for (callback in callbacks) {
+                callback(Result.failure(error))
+            }
+        }
+        val writeCharacteristicCallbacks = mWriteCharacteristicCallbacks.remove(addressArgs)
+        if (writeCharacteristicCallbacks != null) {
+            val callbacks = writeCharacteristicCallbacks.values
+            for (callback in callbacks) {
+                callback(Result.failure(error))
+            }
+        }
+        val readDescriptorCallbacks = mReadDescriptorCallbacks.remove(addressArgs)
+        if (readDescriptorCallbacks != null) {
+            val callbacks = readDescriptorCallbacks.values
+            for (callback in callbacks) {
+                callback(Result.failure(error))
+            }
+        }
+        val writeDescriptorCallbacks = mWriteDescriptorCallbacks.remove(addressArgs)
+        if (writeDescriptorCallbacks != null) {
+            val callbacks = writeDescriptorCallbacks.values
+            for (callback in callbacks) {
+                callback(Result.failure(error))
+            }
+        }
+        // check connect callback.
+        mConnectCallbacks.remove(addressArgs)?.invoke(Result.failure(IllegalStateException("Connect failed: $reason")))
         // check disconnect callback.
         val disconnectCallback = mDisconnectCallbacks.remove(addressArgs)
         if (disconnectCallback != null) {
@@ -493,8 +537,7 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
         }
         // invoke connection state changed event.
         val peripheralArgs = device.toPeripheralArgs()
-        val stateArgs = newState.toConnectionStateArgs()
-        mAPI.onConnectionStateChanged(peripheralArgs, stateArgs) {}
+        mAPI.onConnectionStateChanged(peripheralArgs, MyConnectionStateArgs.DISCONNECTED, reason) {}
     }
 
     fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {

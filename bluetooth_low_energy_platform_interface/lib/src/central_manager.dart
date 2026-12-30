@@ -4,6 +4,7 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import 'advertisement.dart';
 import 'bluetooth_low_energy_manager.dart';
+import 'connection_priority.dart';
 import 'connection_state.dart';
 import 'event_args.dart';
 import 'gatt.dart';
@@ -33,8 +34,16 @@ final class PeripheralConnectionStateChangedEventArgs extends EventArgs {
   /// The connection state.
   final ConnectionState state;
 
+  /// What the system says about the end of the connection, null when it says
+  /// nothing.
+  final String? reason;
+
   /// Constructs a [PeripheralConnectionStateChangedEventArgs].
-  PeripheralConnectionStateChangedEventArgs(this.peripheral, this.state);
+  PeripheralConnectionStateChangedEventArgs(
+    this.peripheral,
+    this.state, [
+    this.reason,
+  ]);
 }
 
 /// The peripheral MTU changed event arguments.
@@ -116,8 +125,19 @@ abstract interface class CentralManager implements BluetoothLowEnergyManager {
   /// [UnsupportedError] on other platforms.
   Future<List<Peripheral>> retrieveConnectedPeripherals();
 
+  /// Gets the peripheral with the [uuid] of an earlier discovery, to connect to
+  /// it without a new one.
+  ///
+  /// This method is available on Android, iOS and macOS, throws
+  /// [UnsupportedError] on other platforms.
+  Peripheral getPeripheral(UUID uuid);
+
   /// Establishes a local connection to a peripheral.
-  Future<void> connect(Peripheral peripheral);
+  ///
+  /// With [autoConnect] the system waits for an absent peripheral until
+  /// [disconnect] is called, also in the background. iOS and macOS always do
+  /// that, other platforms than Android ignore it.
+  Future<void> connect(Peripheral peripheral, {bool autoConnect = false});
 
   /// Cancels an active or pending local connection to a peripheral.
   Future<void> disconnect(Peripheral peripheral);
@@ -132,6 +152,16 @@ abstract interface class CentralManager implements BluetoothLowEnergyManager {
   /// This method is available on Android, throws [UnsupportedError] on other
   /// platforms.
   Future<int> requestMTU(Peripheral peripheral, {required int mtu});
+
+  /// Requests the priority of a connection: how often the two devices talk to
+  /// each other. The system does not tell when, or if, the priority changes.
+  ///
+  /// This method is available on Android, throws [UnsupportedError] on other
+  /// platforms.
+  Future<void> requestConnectionPriority(
+    Peripheral peripheral, {
+    required ConnectionPriority priority,
+  });
 
   /// The maximum amount of data, in bytes, you can send to a characteristic in
   /// a single write type.

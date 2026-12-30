@@ -36,6 +36,8 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
     MyCentralManagerHostAPI {
     companion object {
         private const val WAITED_SCAN_DELAY_MS = 1_000L
+        private const val SEEN_PATIENCE_MS = 1_000L // for the system to connect to a seen device by itself
+        private const val SEEN_PAUSE_MS = 10_000L // after a direct connect to a seen device failed
         private const val WAITED_SCAN_RESTART_MS = 20 * 60 * 1_000L // Android stops serving a scan after 30 minutes
     }
 
@@ -46,8 +48,11 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
 
     private var mDiscovering: Boolean
 
-    // devices the system waits for that no scan has seen yet, see [scanForWaited]
+    // devices the system waits for, see [scanForWaited]
     private val mWaited = mutableSetOf<String>()
+
+    // waited devices that the scan has seen and we connect to directly
+    private val mSeen = mutableSetOf<String>()
     private val mHandler = Handler(Looper.getMainLooper())
     private val mScanForWaited = Runnable { scanForWaited() }
     private val mWaitedScanCallback = object : ScanCallback() {
@@ -134,6 +139,7 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
         mAuthorizeCallback = null
         mStartDiscoveryCallback = null
         mConnectCallbacks.clear()
+        mSeen.clear()
         scanForWaited()
         mDisconnectCallbacks.clear()
         mRequestMtuCallbacks.clear()
@@ -204,13 +210,12 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
     override fun connect(addressArgs: String, autoConnectArgs: Boolean, callback: (Result<Unit>) -> Unit) {
         try {
             // A device that no scan has found yet is known by its address.
-            val scanned = mDevices[addressArgs]
-            val device = scanned ?: adapter.getRemoteDevice(addressArgs)
+            val device = mDevices[addressArgs] ?: adapter.getRemoteDevice(addressArgs)
             endGATT(addressArgs, "a new connect replaced it")
             // Add to bluetoothGATTs cache.
             mGATTs[addressArgs] = connectGATT(device, autoConnectArgs)
             mConnectCallbacks[addressArgs] = callback
-            if (scanned == null && autoConnectArgs) {
+            if (autoConnectArgs) {
                 mWaited.add(addressArgs)
                 scheduleScanForWaited()
             }
@@ -244,8 +249,9 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
         }
     }
 
-    // Android can forget at a restart whether the address of a device is public or random, and then waits
-    // for the wrong one for ever. A scan tells it. One with a filter also runs with the screen off.
+    // Android does not always connect to a device that it waits for: at a restart it can forget whether the
+    // address is public or random, and some devices with Android 9 often wait for ever. So a scan looks for the
+    // device too, and we connect directly when it is seen. A scan with a filter also runs with the screen off.
     private fun scanForWaited() {
         mHandler.removeCallbacks(mScanForWaited)
         mWaited.retainAll(mConnectCallbacks.keys)
@@ -276,17 +282,48 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
         }
         scheduleScanForWaited()
         mDevices[addressArgs] = device
-        if (!mConnectCallbacks.containsKey(addressArgs)) {
+        // The system can connect at this very moment, and then two connects would cancel each other.
+        ifStillWaiting(addressArgs, SEEN_PATIENCE_MS) {
+            if (restartConnect(device, false)) {
+                mSeen.add(addressArgs)
+            }
+        }
+    }
+
+    /** The device was seen, but the direct connect failed: it can be at the edge of the range. */
+    private fun waitAgain(device: BluetoothDevice) {
+        val addressArgs = device.address
+        if (!restartConnect(device, true)) {
             return
         }
+        ifStillWaiting(addressArgs, SEEN_PAUSE_MS) {
+            mWaited.add(addressArgs)
+            scheduleScanForWaited()
+        }
+    }
+
+    /** Runs [action] after [delayMs], if the present connect still waits then. */
+    private fun ifStillWaiting(addressArgs: String, delayMs: Long, action: () -> Unit) {
+        val gatt = mGATTs[addressArgs]
+        mHandler.postDelayed({
+            if (mGATTs[addressArgs] === gatt && mConnectCallbacks.containsKey(addressArgs)) {
+                action()
+            }
+        }, delayMs)
+    }
+
+    private fun restartConnect(device: BluetoothDevice, autoConnect: Boolean): Boolean {
+        val addressArgs = device.address
         try {
             mGATTs[addressArgs]?.let {
                 it.disconnect()
                 it.close()
             }
-            mGATTs[addressArgs] = connectGATT(device, true)
+            mGATTs[addressArgs] = connectGATT(device, autoConnect)
+            return true
         } catch (e: Throwable) {
             endGATT(addressArgs, "the system could not go on waiting: $e")
+            return false
         }
     }
 
@@ -526,8 +563,14 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
             gatt.close()
             return
         }
+        val wasSeen = mSeen.remove(addressArgs)
         if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-            onDisconnected(gatt, status.toReason(), status)
+            if (wasSeen && mConnectCallbacks.containsKey(addressArgs)) {
+                Log.w("MyCentralManager", "A waited device was seen, but the connect failed: ${status.toReason()}")
+                waitAgain(device)
+            } else {
+                onDisconnected(gatt, status.toReason(), status)
+            }
             return
         }
         // check connect callback.
@@ -559,6 +602,7 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
         val addressArgs = device.address
         gatt.close()
         mGATTs.remove(addressArgs)
+        mSeen.remove(addressArgs)
         mCharacteristics.remove(addressArgs)
         mDescriptors.remove(addressArgs)
         val error = IllegalStateException("GATT is disconnected: $reason")

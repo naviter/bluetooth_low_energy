@@ -20,8 +20,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelUuid
 import android.provider.Settings
+import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.ContextCompat
@@ -31,12 +34,31 @@ import java.util.concurrent.Executor
 
 class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyBluetoothLowEnergyManager(context),
     MyCentralManagerHostAPI {
+    companion object {
+        private const val WAITED_SCAN_DELAY_MS = 1_000L
+        private const val WAITED_SCAN_RESTART_MS = 20 * 60 * 1_000L // Android stops serving a scan after 30 minutes
+    }
+
     private val mAPI: MyCentralManagerFlutterAPI
 
     private val mScanCallback: ScanCallback by lazy { MyScanCallback(this) }
     private val mBluetoothGattCallback: BluetoothGattCallback by lazy { MyBluetoothGattCallback(this, executor) }
 
     private var mDiscovering: Boolean
+
+    // devices the system waits for that no scan has seen yet, see [scanForWaited]
+    private val mWaited = mutableSetOf<String>()
+    private val mHandler = Handler(Looper.getMainLooper())
+    private val mScanForWaited = Runnable { scanForWaited() }
+    private val mWaitedScanCallback = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            executor.execute { onWaitedSeen(result.device) }
+        }
+
+        override fun onScanFailed(errorCode: Int) {
+            Log.w("MyCentralManager", "The scan for waited devices failed: $errorCode")
+        }
+    }
 
     private val mDevices: MutableMap<String, BluetoothDevice>
     private val mGATTs: MutableMap<String, BluetoothGatt>
@@ -112,6 +134,7 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
         mAuthorizeCallback = null
         mStartDiscoveryCallback = null
         mConnectCallbacks.clear()
+        scanForWaited()
         mDisconnectCallbacks.clear()
         mRequestMtuCallbacks.clear()
         mReadRssiCallbacks.clear()
@@ -181,36 +204,89 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
     override fun connect(addressArgs: String, autoConnectArgs: Boolean, callback: (Result<Unit>) -> Unit) {
         try {
             // A device that no scan has found yet is known by its address.
-            val device = mDevices[addressArgs] ?: adapter.getRemoteDevice(addressArgs)
-            val autoConnect = autoConnectArgs
+            val scanned = mDevices[addressArgs]
+            val device = scanned ?: adapter.getRemoteDevice(addressArgs)
             endGATT(addressArgs, "a new connect replaced it")
             // Add to bluetoothGATTs cache.
-            mGATTs[addressArgs] = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val transport = BluetoothDevice.TRANSPORT_LE
-                device.connectGatt(context, autoConnect, mBluetoothGattCallback, transport)
-            } else {
-                try {
-                    // From Android LOLLIPOP (21) the transport types exists, but it is private
-                    // have to use reflection to call it for TRANSPORT_LE
-                    val connectGattMethod: Method = device.javaClass.getDeclaredMethod(
-                        "connectGatt",
-                        Context::class.java,
-                        Boolean::class.javaPrimitiveType,
-                        BluetoothGattCallback::class.java,
-                        Int::class.javaPrimitiveType
-                    )
-                    connectGattMethod.isAccessible = true
-                    connectGattMethod.invoke(
-                        device, context, autoConnect, mBluetoothGattCallback, 2 /* TRANSPORT_LE */
-                    ) as BluetoothGatt
-                } catch (ex: Exception) {
-                    // fall back to default method if reflection fails
-                    device.connectGatt(context, autoConnect, mBluetoothGattCallback)
-                }
-            }
+            mGATTs[addressArgs] = connectGATT(device, autoConnectArgs)
             mConnectCallbacks[addressArgs] = callback
+            if (scanned == null && autoConnectArgs) {
+                mWaited.add(addressArgs)
+                scheduleScanForWaited()
+            }
         } catch (e: Throwable) {
             callback(Result.failure(e))
+        }
+    }
+
+    private fun connectGATT(device: BluetoothDevice, autoConnect: Boolean): BluetoothGatt {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val transport = BluetoothDevice.TRANSPORT_LE
+            return device.connectGatt(context, autoConnect, mBluetoothGattCallback, transport)
+        }
+        return try {
+            // From Android LOLLIPOP (21) the transport types exists, but it is private
+            // have to use reflection to call it for TRANSPORT_LE
+            val connectGattMethod: Method = device.javaClass.getDeclaredMethod(
+                "connectGatt",
+                Context::class.java,
+                Boolean::class.javaPrimitiveType,
+                BluetoothGattCallback::class.java,
+                Int::class.javaPrimitiveType
+            )
+            connectGattMethod.isAccessible = true
+            connectGattMethod.invoke(
+                device, context, autoConnect, mBluetoothGattCallback, 2 /* TRANSPORT_LE */
+            ) as BluetoothGatt
+        } catch (ex: Exception) {
+            // fall back to default method if reflection fails
+            device.connectGatt(context, autoConnect, mBluetoothGattCallback)
+        }
+    }
+
+    // Android can forget at a restart whether the address of a device is public or random, and then waits
+    // for the wrong one for ever. A scan tells it. One with a filter also runs with the screen off.
+    private fun scanForWaited() {
+        mHandler.removeCallbacks(mScanForWaited)
+        mWaited.retainAll(mConnectCallbacks.keys)
+        try {
+            scanner.stopScan(mWaitedScanCallback)
+            if (mWaited.isEmpty()) {
+                return
+            }
+            val filters = mWaited.map { ScanFilter.Builder().setDeviceAddress(it).build() }
+            val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER).build()
+            scanner.startScan(filters, settings, mWaitedScanCallback)
+            mHandler.postDelayed(mScanForWaited, WAITED_SCAN_RESTART_MS)
+        } catch (e: Throwable) {
+            Log.w("MyCentralManager", "No scan for waited devices: $e")
+        }
+    }
+
+    // Android refuses a scan after five starts within 30 s: changes that come together share one.
+    private fun scheduleScanForWaited() {
+        mHandler.removeCallbacks(mScanForWaited)
+        mHandler.postDelayed(mScanForWaited, WAITED_SCAN_DELAY_MS)
+    }
+
+    private fun onWaitedSeen(device: BluetoothDevice) {
+        val addressArgs = device.address
+        if (!mWaited.remove(addressArgs)) {
+            return
+        }
+        scheduleScanForWaited()
+        mDevices[addressArgs] = device
+        if (!mConnectCallbacks.containsKey(addressArgs)) {
+            return
+        }
+        try {
+            mGATTs[addressArgs]?.let {
+                it.disconnect()
+                it.close()
+            }
+            mGATTs[addressArgs] = connectGATT(device, true)
+        } catch (e: Throwable) {
+            endGATT(addressArgs, "the system could not go on waiting: $e")
         }
     }
 
@@ -456,6 +532,9 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
         }
         // check connect callback.
         val connectCallback = mConnectCallbacks.remove(addressArgs)
+        if (mWaited.remove(addressArgs)) {
+            scheduleScanForWaited()
+        }
         if (connectCallback != null) {
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 connectCallback(Result.success(Unit))
@@ -525,6 +604,9 @@ class MyCentralManager(context: Context, binaryMessenger: BinaryMessenger) : MyB
         }
         // check connect callback.
         mConnectCallbacks.remove(addressArgs)?.invoke(Result.failure(IllegalStateException("Connect failed: $reason")))
+        if (mWaited.remove(addressArgs)) {
+            scheduleScanForWaited()
+        }
         // check disconnect callback.
         val disconnectCallback = mDisconnectCallbacks.remove(addressArgs)
         if (disconnectCallback != null) {
